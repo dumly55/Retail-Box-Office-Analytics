@@ -99,6 +99,10 @@ Try asking:
 - What's my median error by month?
 - How many movies did I beat the tracker on?
 
+Here's Claude (Opus 5.5) answering the first one from the December 21 data:
+
+![Claude answering "Which 5 films did my model miss by the most?": the tools it called, a table of the five biggest misses next to the tracker's forecasts, and the SQL it ran](docs/data-qa-demo.png)
+
 **Setup** (Python 3.11 or newer and [Claude Code](https://code.claude.com/docs)):
 
 ```bash
