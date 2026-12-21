@@ -83,6 +83,45 @@ Everything ends up in an Excel workbook with a summary and monthly chart, top pr
 
 The same cleanup works on other sales spreadsheets too. It recognizes common column names like "Order Date" or "Qty", skips title rows above the header, and reads amounts like `$1,200.00`.
 
+## Ask the data questions
+
+I wanted to ask these databases questions in plain English and be able to check the answers. So I built an MCP server that gives Claude read-only access to them, a Claude Code skill that teaches it how this data behaves, and a set of 15 questions with known answers to test it.
+
+```
+You ─► Claude Code ─► MCP server (src/qa_server.py) ─► SQLite, opened read-only
+           ▲                    │                        ├─ box office history
+    data-qa skill               └─► logs/queries.jsonl   └─ retail sales
+```
+
+Try asking:
+
+- Which 5 films did my model miss by the most, and what did the industry tracker predict?
+- What's my median error by month?
+- How many movies did I beat the tracker on?
+
+**Setup** (Python 3.11 or newer and [Claude Code](https://code.claude.com/docs)):
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate              # macOS/Linux: source .venv/bin/activate
+pip install -r requirements-qa.txt
+python -m src.sales_database        # optional: adds the 522,571 retail sales rows
+claude                              # approve the data-qa server when it asks
+```
+
+The server has four tools: `list_tables`, `describe_table`, `run_query` and `explain_metric`, which looks up definitions in [`data/data_dictionary.yaml`](data/data_dictionary.yaml).
+
+**Nothing it runs can change the data.** Only a single `SELECT` or `WITH` statement gets through, SQLite refuses any action that isn't a read, and the files are opened in read-only mode. The [tests](tests/test_qa_database.py) try 27 ways around that. Queries stop after 5 seconds or 200 rows, and every one is logged, including the blocked ones.
+
+**The skill covers what the table names don't tell you.** The biggest trap is that every weekly run saves every movie again, so a simple count comes out many times too high. The [skill](.claude/skills/data-qa/SKILL.md) tells Claude to use the latest run, check its row counts, and show its SQL.
+
+**The evals** ask the same [15 questions](evals/questions.yaml) with and without the skill, against a frozen copy of the database, so the Monday updates can't change the answers. Code does the grading. Three more questions cover the retail sales once they're loaded.
+
+```bash
+python -m evals.run --dry-run       # list the questions
+python -m evals.run                 # 30 Claude Code runs (36 with retail), on your own plan or API key
+```
+
 ## Try it yourself
 
 ```bash

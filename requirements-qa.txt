@@ -1,0 +1,4 @@
+# Extra packages for the data Q&A server. Kept apart from requirements.txt so the weekly report job doesn't need them.
+-r requirements.txt
+mcp>=2.4,<3
+pyyaml>=6.0
