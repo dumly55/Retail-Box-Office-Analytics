@@ -117,6 +117,17 @@ The server has four tools: `list_tables`, `describe_table`, `run_query` and `exp
 
 **The evals** ask the same [15 questions](evals/questions.yaml) with and without the skill, against a frozen copy of the database, so the Monday updates can't change the answers. Code does the grading. Three more questions cover the retail sales once they're loaded.
 
+**Results** (one run on Claude Sonnet 5.6, December 21, 2026):
+
+| | With the skill | Without the skill |
+|---|--:|--:|
+| Box office | 15/15 | 15/15 |
+| Retail sales | 3/3 | 3/3 |
+
+The skill made no measurable difference on these questions. Claude was already getting them right from the tools and table names alone, so this set is too easy to show whether the skill helps.
+
+The box office scores first came out as 14/15 both ways. Claude named the right movie but added "(99.2% of your forecast)" after the title, and my grader wanted the title alone. I changed it to accept a note in brackets and graded the same saved answers again, both with and without the skill.
+
 ```bash
 python -m evals.run --dry-run       # list the questions
 python -m evals.run                 # 30 Claude Code runs (36 with retail), on your own plan or API key

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from evals.run import FROZEN_DB, answer_schema, is_correct, load_questions, parse_events, summarize
+from evals.run import FROZEN_DB, answer_schema, is_correct, load_questions, parse_events, rescore, summarize
 from src.qa_database import QaDatabase
 from src.sales_database import SALES_DB
 
@@ -45,6 +45,10 @@ def test_answers_match_the_frozen_database(question, tmp_path):
         (None, None, True),
         (None, 0, False),
         ("The Drama", " the drama", True),
+        ("The Drama", "The Drama (76% of your forecast)", True),
+        ("The Drama", "The Drama or Moana", False),
+        ("The Drama", "Moana (not The Drama)", False),
+        ("Toy Story", "Toy Story 5", False),
         (["A", "B"], ["a", "b"], True),
         (["A", "B"], ["B", "A"], False),
         (["A", "B"], ["A"], False),
@@ -93,3 +97,12 @@ def test_summary_counts_each_condition_separately():
     )
     assert summary["with_skill / box_office"] == {"correct": 1, "asked": 2, "errors": 0, "skill_used": 2}
     assert summary["without_skill / box_office"]["correct"] == 0
+
+
+def test_rescoring_changes_only_the_grade():
+    title = "The Hunger Games: Sunrise on the Reaping"
+    row = {"id": "closest_to_forecast", "condition": "with_skill", "answer": f"{title} (99.2% of your forecast)", "correct": False}
+    saved = {"results": [{**row, "error": None}, {**row, "error": "timed out"}, {**row, "error": None, "answer": "Hexed"}]}
+    results = rescore(saved, QUESTIONS)
+    assert [r["correct"] for r in results] == [True, False, False]
+    assert [{**r, "correct": False} for r in results] == saved["results"]

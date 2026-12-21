@@ -4,6 +4,7 @@ Usage (uses your Claude Code sign-in, so it counts toward your plan's usage or A
     python -m evals.run --dry-run          # show what would run, without calling Claude
     python -m evals.run                    # all questions, with and without the skill
     python -m evals.run --only beat_tracker --condition with_skill
+    python -m evals.run --rescore evals/results/<file>.json    # grade saved answers again, without calling Claude
 
 Both conditions get the same MCP server and the same prompt, in an empty folder with no other project files.
 The only difference is whether that folder holds .claude/skills/data-qa. Answers come back as JSON and are
@@ -76,6 +77,15 @@ def _same_text(a: object, b: object) -> bool:
     return str(a).strip().casefold() == str(b).strip().casefold()
 
 
+def _names(answer: object, expected: str) -> bool:
+    """Whether a text answer is `expected`, allowing a note in brackets after it, like "Moana (134% off)"."""
+    text = str(answer).strip()
+    if _same_text(text, expected):
+        return True
+    note = text[len(expected):].strip()
+    return _same_text(text[: len(expected)], expected) and note.startswith("(") and note.endswith(")")
+
+
 def is_correct(question: dict, answer: object) -> bool:
     expected = question["answer"]
     if expected is None or answer is None:
@@ -90,7 +100,7 @@ def is_correct(question: dict, answer: object) -> bool:
         if isinstance(answer, bool) or not isinstance(answer, int | float):
             return False
         return abs(answer - expected) <= question["tolerance"] + 1e-9
-    return _same_text(answer, expected)
+    return _names(answer, expected)
 
 
 def mcp_config(log_path: Path) -> dict:
@@ -205,12 +215,29 @@ def summarize(results: list[dict]) -> dict[str, dict]:
     return summary
 
 
+def rescore(saved: dict, questions: list[dict]) -> list[dict]:
+    """Grades a saved run's answers again with the current grading rules."""
+    by_id = {q["id"]: q for q in questions}
+    return [
+        {**r, "correct": not r["error"] and is_correct(by_id[r["id"]], r["answer"])}
+        for r in saved["results"]
+    ]
+
+
+def print_scores(summary: dict[str, dict], model: str) -> None:
+    table = Table("Condition", "Correct", "Used the skill", "Errors", title=f"Eval scores ({model})")
+    for name, row in summary.items():
+        table.add_row(name, f"{row['correct']}/{row['asked']}", str(row["skill_used"]), str(row["errors"]))
+    console.print(table)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Score the data Q&A agent with and without its skill.")
     parser.add_argument("--condition", choices=CONDITIONS, help="Run only one condition (default: both).")
     parser.add_argument("--only", nargs="+", metavar="ID", help="Run only these question ids.")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="Claude model to test (default: %(default)s).")
     parser.add_argument("--workers", type=int, default=3, help="Questions to ask at the same time (default: %(default)s).")
+    parser.add_argument("--rescore", type=Path, metavar="FILE", help="Grade a saved results file again without calling Claude.")
     parser.add_argument("--dry-run", action="store_true", help="List what would run without calling Claude.")
     return parser.parse_args()
 
@@ -218,6 +245,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     questions = load_questions()
+    if args.rescore:
+        saved = json.loads(args.rescore.read_text(encoding="utf-8"))
+        results = rescore(saved, questions)
+        for before, after in zip(saved["results"], results, strict=True):
+            if before["correct"] != after["correct"]:
+                change = "now right" if after["correct"] else "now wrong"
+                console.print(f"  {change}  {after['condition']}  {after['id']}: answered {escape(str(after['answer']))}")
+        print_scores(summarize(results), saved["model"])
+        return
     if args.only:
         unknown = set(args.only) - {q["id"] for q in questions}
         if unknown:
@@ -254,10 +290,7 @@ def main() -> None:
         results = list(pool.map(run_job, jobs))
 
     summary = summarize(results)
-    table = Table("Condition", "Correct", "Used the skill", "Errors", title=f"Eval scores ({args.model})")
-    for name, row in summary.items():
-        table.add_row(name, f"{row['correct']}/{row['asked']}", str(row["skill_used"]), str(row["errors"]))
-    console.print(table)
+    print_scores(summary, args.model)
     cost = sum(r["cost_usd"] for r in results)
     out_path = results_dir / f"{stamp}.json"
     out_path.write_text(
