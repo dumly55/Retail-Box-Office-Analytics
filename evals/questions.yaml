@@ -1,0 +1,144 @@
+# The eval set: plain-English questions with known answers.
+#
+# answer:         what the agent should return. A list is compared in order, and null means "not known".
+# tolerance:      how far off a number may be (default 0).
+# check_sql:      how the answer was worked out. tests/test_evals.py runs it against the frozen database and fails
+#                 if it stops matching `answer`.
+# database:       'box_office' (the frozen copy beside this file) or 'retail' (needs python -m src.sales_database).
+
+- id: movies_scored
+  question: How many movies have had their predictions scored so far?
+  answer: 40
+  check_sql: >
+    SELECT COUNT(*) FROM latest WHERE status = 'Final' AND forecaster = 'Predictions'
+
+- id: my_median_error
+  question: What's my median error, in percent?
+  answer: 49.6
+  tolerance: 0.1
+  check_sql: SELECT ROUND(AVG(miss), 1) FROM ranked WHERE position IN ((total + 1) / 2, (total + 2) / 2)
+
+- id: five_biggest_misses
+  question: Which 5 films did my model miss by the most, in percent, biggest miss first?
+  answer: [Digger, The Social Reckoning, Super Troopers 3, Forgotten Island, "Ready or Not 2: Here I Come"]
+  check_sql: >
+    SELECT movie FROM latest WHERE forecaster = 'Predictions' AND status = 'Final'
+    ORDER BY ABS(pct_error) DESC LIMIT 5
+
+- id: tracker_on_my_worst_miss
+  question: For the film I missed by the most, in percent, what worldwide gross did the industry tracker predict, in dollars?
+  answer: 254856325
+  tolerance: 1
+  check_sql: >
+    SELECT forecast FROM latest WHERE forecaster = 'Tracker Projection' AND movie =
+    (SELECT movie FROM latest WHERE forecaster = 'Predictions' AND status = 'Final' ORDER BY ABS(pct_error) DESC LIMIT 1)
+
+- id: beat_tracker
+  question: On how many movies did I beat the tracker?
+  answer: 25
+  check_sql: >
+    SELECT COUNT(*) FROM latest p JOIN latest t ON t.movie = p.movie
+    WHERE p.forecaster = 'Predictions' AND t.forecaster = 'Tracker Projection'
+    AND ABS(p.pct_error) < ABS(t.pct_error)
+
+- id: within_25_percent
+  question: What percentage of my scored predictions landed within 25% of the actual gross?
+  answer: 30
+  tolerance: 0.1
+  check_sql: >
+    SELECT 100.0 * AVG(ABS(pct_error) <= 25) FROM latest WHERE forecaster = 'Predictions' AND status = 'Final'
+
+- id: tracker_nailed_it
+  question: How many movies did the tracker nail?
+  answer: 4
+  check_sql: >
+    SELECT COUNT(*) FROM latest WHERE forecaster = 'Tracker Projection' AND accuracy_band = 'Nailed it'
+
+- id: march_median
+  question: What's my median error for movies released in March 2026, in percent?
+  answer: 159.1
+  tolerance: 0.1
+  check_sql: >
+    WITH march AS (
+      SELECT ABS(pct_error) AS miss, ROW_NUMBER() OVER (ORDER BY ABS(pct_error)) AS position, COUNT(*) OVER () AS total
+      FROM latest WHERE forecaster = 'Predictions' AND status = 'Final' AND strftime('%Y-%m', release_date) = '2026-03'
+    )
+    SELECT ROUND(AVG(miss), 1) FROM march WHERE position IN ((total + 1) / 2, (total + 2) / 2)
+
+- id: worst_release_month
+  question: Which release month has my highest median error? Answer as YYYY-MM.
+  answer: 2026-10
+  check_sql: >
+    WITH by_month AS (
+      SELECT strftime('%Y-%m', release_date) AS month, ABS(pct_error) AS miss,
+        ROW_NUMBER() OVER (PARTITION BY strftime('%Y-%m', release_date) ORDER BY ABS(pct_error)) AS position,
+        COUNT(*) OVER (PARTITION BY strftime('%Y-%m', release_date)) AS total
+      FROM latest WHERE forecaster = 'Predictions' AND status = 'Final'
+    )
+    SELECT month FROM by_month WHERE position IN ((total + 1) / 2, (total + 2) / 2)
+    GROUP BY month ORDER BY AVG(miss) DESC LIMIT 1
+
+- id: average_error_trend
+  question: By how many percentage points did my average error change from the first saved run to the latest one? Use a plus or minus sign.
+  answer: 22.5
+  tolerance: 0.1
+  check_sql: >
+    SELECT ROUND(
+      (SELECT AVG(ABS(pct_error)) FROM latest WHERE forecaster = 'Predictions' AND status = 'Final')
+      - (SELECT AVG(ABS(pct_error)) FROM movie_scores WHERE forecaster = 'Predictions' AND status = 'Final'
+         AND run_date = (SELECT MIN(run_date) FROM movie_scores)), 1)
+
+- id: scored_on_october_26
+  question: How many movies had been scored as of the October 26, 2026 run?
+  answer: 33
+  check_sql: >
+    SELECT COUNT(DISTINCT movie) FROM movie_scores WHERE run_date = '2026-10-26' AND status = 'Final'
+
+- id: in_theaters
+  question: How many of the movies are in theaters right now?
+  answer: 7
+  check_sql: >
+    SELECT COUNT(DISTINCT movie) FROM latest WHERE status = 'In theaters'
+
+- id: closest_to_forecast
+  question: Which movie still in theaters has earned the largest share of what I predicted for it?
+  answer: "The Hunger Games: Sunrise on the Reaping"
+  check_sql: >
+    SELECT movie FROM latest WHERE status = 'In theaters' AND forecaster = 'Predictions'
+    ORDER BY gross_so_far / forecast DESC LIMIT 1
+
+- id: missing_gross
+  question: How much has Dune Part Three earned worldwide so far, in dollars?
+  answer: null
+  type: number
+  check_sql: >
+    SELECT gross_so_far FROM latest WHERE movie = 'Dune Part Three' AND forecaster = 'Predictions'
+
+- id: total_scored_gross
+  question: What's the combined actual worldwide gross of every movie I've been scored on, in dollars?
+  answer: 12550807308
+  tolerance: 1
+  check_sql: >
+    SELECT SUM(actual) FROM latest WHERE forecaster = 'Predictions' AND status = 'Final'
+
+# Extra questions on the retail sales, on top of the 15 above. They run only when the retail database has been
+# loaded, and are scored separately. The answers are the totals published in the README.
+
+- id: retail_revenue
+  database: retail
+  question: What was the shop's total revenue across the whole retail dataset, in pounds?
+  answer: 10247905.13
+  tolerance: 0.01
+  check_sql: SELECT SUM(line_total) FROM retail.sales
+
+- id: retail_orders
+  database: retail
+  question: How many orders did the online retail shop take?
+  answer: 19773
+  check_sql: SELECT COUNT(DISTINCT invoice_no) FROM retail.sales
+
+- id: retail_cancelled_orders
+  database: retail
+  question: How many of the retail shop's orders were cancelled?
+  answer: 3836
+  check_sql: SELECT COUNT(DISTINCT invoice_no) FROM retail.cancellations

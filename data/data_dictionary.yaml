@@ -1,0 +1,89 @@
+# Definitions the data Q&A agent looks up with explain_metric(name). Names and aliases are lowercase.
+
+latest run:
+  aliases: [run date, current run]
+  definition: >
+    Every weekly run saves a full copy of every movie's scores under its own run_date, so each movie repeats
+    once per run. Questions about how things stand now use only the newest run.
+  sql: run_date = (SELECT MAX(run_date) FROM movie_scores)
+
+forecaster:
+  aliases: [predictions, tracker, industry tracker, tracker projection, my model, my predictions]
+  definition: >
+    Who made the forecast. 'Predictions' are Miko's own. 'Tracker Projection' is the industry box office
+    tracker's. Every movie has one row for each, holding the same actual gross.
+
+status:
+  aliases: [final, scored, in theaters, upcoming, awaiting result]
+  definition: >
+    'Final' means the run is over and the movie is scored. 'In theaters' movies aren't scored, because their
+    gross is still growing. 'Upcoming' isn't released yet. 'Awaiting result' has been released but has no
+    final gross in the results sheet.
+
+percent error:
+  aliases: [pct error, error, miss]
+  definition: >
+    (forecast - actual) / actual * 100. Positive means the forecast was too high. Filled in only for Final
+    movies. The size of a miss is the absolute value.
+  sql: ABS(pct_error)
+
+median error:
+  aliases: [median miss, typical miss, typical error]
+  definition: >
+    The middle value of ABS(pct_error) over Final movies in the latest run, for one forecaster. With an even
+    number of movies it's the average of the two middle values. SQLite has no MEDIAN function, so number the
+    sorted rows with ROW_NUMBER() and average the rows at positions (n + 1) / 2 and (n + 2) / 2.
+
+average error:
+  aliases: [average miss, mean error]
+  definition: >
+    AVG(ABS(pct_error)) over Final movies in one run, for one forecaster. A few huge misses pull it up, so
+    the median describes a typical miss better.
+
+beat tracker:
+  aliases: [beat the tracker, head to head, closer]
+  definition: >
+    Miko beat the tracker on a movie when the 'Predictions' ABS(pct_error) is smaller than the
+    'Tracker Projection' one, for the same Final movie in the latest run.
+
+accuracy band:
+  aliases: [nailed it, close, "off", way off]
+  definition: >
+    'Nailed it' is within 10%, 'Close' is over 10% and up to 25% off, 'Off' is over 25% and up to 50% off,
+    and 'Way off' is more than 50% off.
+
+release month:
+  aliases: [month, by month]
+  definition: The month a movie came out, not the month of the run.
+  sql: strftime('%Y-%m', release_date)
+
+forecast reached:
+  aliases: [progress, share of forecast]
+  definition: >
+    For movies in theaters, gross_so_far as a percentage of the forecast. gross_so_far is NULL when the
+    tracker hasn't reported a number, which means unknown, not zero.
+  sql: 100.0 * gross_so_far / forecast
+
+revenue:
+  aliases: [sales, retail revenue]
+  definition: >
+    SUM(line_total) over retail.sales, in GBP. Cancelled orders are kept apart in retail.cancellations and
+    aren't subtracted.
+
+order:
+  aliases: [orders, retail orders, average order value]
+  definition: >
+    One invoice_no in retail.sales. An order has one row per product line, so count orders with
+    COUNT(DISTINCT invoice_no). Average order value is revenue divided by orders.
+
+customers:
+  aliases: [customer, unique customers]
+  definition: >
+    COUNT(DISTINCT customer_id) over retail.sales. Many rows have no customer_id, so this counts only the
+    identified customers.
+
+cancelled orders:
+  aliases: [cancellations, cancelled value]
+  definition: >
+    Distinct invoice_no values in retail.cancellations. Quantities and line totals there are negative, so the
+    cancelled value is -SUM(line_total).

@@ -3,6 +3,8 @@ data/raw/*
 !data/raw/.gitkeep
 output/*
 !output/.gitkeep
+data/retail_sales.*
+evals/results/
 logs/*
 !logs/.gitkeep
 
